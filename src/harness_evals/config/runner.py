@@ -14,7 +14,15 @@ from harness_evals.baseline.compare import compare_to_baseline
 from harness_evals.baseline.json_store import JsonBaselineStore
 from harness_evals.baseline.store import BaselineStore
 from harness_evals.catalog import _build_registry
-from harness_evals.config.schema import BaselineSpec, EvalConfig, MetricSpec, ModelSpec, SinkSpec, TargetSpec
+from harness_evals.config.schema import (
+    BaselineSpec,
+    ConversationSpec,
+    EvalConfig,
+    MetricSpec,
+    ModelSpec,
+    SinkSpec,
+    TargetSpec,
+)
 from harness_evals.core.metric import BaseMetric
 from harness_evals.core.runner import evaluate_dataset
 from harness_evals.core.score import Score
@@ -143,6 +151,8 @@ async def build_target(spec: TargetSpec) -> BaseTarget:
         return _build_http_target(spec.params)
     if spec.type == "streaming_http":
         return _build_streaming_http_target(spec.params)
+    if spec.type == "conversational_streaming_http":
+        return _build_conversational_streaming_http_target(spec.params)
     cls = lookup_target(spec.type)
     return cls(**spec.params)
 
@@ -205,6 +215,16 @@ def _build_streaming_http_target(params: dict[str, Any]) -> BaseTarget:
     if raw_auth is not None:
         kwargs["auth"] = _build_auth(raw_auth)
     return StreamingHttpTarget(**kwargs)
+
+
+def _build_conversational_streaming_http_target(params: dict[str, Any]) -> BaseTarget:
+    from harness_evals.targets.conversational_streaming_http import ConversationalStreamingHttpTarget
+
+    kwargs = _resolve_env_in_params(params)
+    raw_auth = kwargs.pop("auth", None)
+    if raw_auth is not None:
+        kwargs["auth"] = _build_auth(raw_auth)
+    return ConversationalStreamingHttpTarget(**kwargs)
 
 
 def _build_auth(raw: dict) -> Any:
@@ -356,10 +376,16 @@ def run_config(cfg: EvalConfig, *, baseline: BaselineSpec | None = ...) -> list[
 async def _run_config_async(cfg: EvalConfig, *, baseline: BaselineSpec | None = None) -> list[list[Score]]:
     """Wire specs to live objects and execute via ``evaluate_dataset()``."""
 
-    source_cls = lookup_dataset_source(cfg.dataset.source)
-    source = source_cls.from_ref(cfg.dataset)
-    async with source:
-        goldens = await source.fetch(cfg.dataset)
+    if cfg.conversation is not None:
+        from harness_evals.conversation import load_conversation_dataset
+
+        goldens = load_conversation_dataset(cfg.dataset.id)
+        _apply_conversation_defaults(goldens, cfg.conversation)
+    else:
+        source_cls = lookup_dataset_source(cfg.dataset.source)
+        source = source_cls.from_ref(cfg.dataset)
+        async with source:
+            goldens = await source.fetch(cfg.dataset)
     logger.debug(
         "Loaded dataset %s://%s: %d goldens (samples: %s)",
         cfg.dataset.source,
@@ -377,12 +403,63 @@ async def _run_config_async(cfg: EvalConfig, *, baseline: BaselineSpec | None = 
     sinks = [build_sink(s) for s in cfg.sinks]
 
     async with target:
-        scores = await evaluate_dataset(goldens, target.ainvoke, metrics=metrics, sinks=sinks)
+        if cfg.conversation is not None:
+            agent_fn = getattr(target, "agenerate", None)
+            if agent_fn is None:
+                raise HarnessEvalsError(
+                    f"Target {cfg.target.type!r} does not support conversation evals; "
+                    "use a target with an agenerate(messages, system_event=None) method."
+                )
+            simulator_llm = _resolve_simulator_llm(cfg.conversation, judge_llm)
+            human_input_simulator = _build_human_input_simulator(cfg.conversation, simulator_llm)
+
+            scores = await evaluate_dataset(
+                goldens,
+                agent_fn,
+                metrics=metrics,
+                sinks=sinks,
+                simulator_llm=simulator_llm,
+                human_input_simulator=human_input_simulator,
+            )
+        else:
+            scores = await evaluate_dataset(goldens, target.ainvoke, metrics=metrics, sinks=sinks)
 
     if baseline:
         gate_against_baseline(scores, baseline)
 
     return scores
+
+
+def _apply_conversation_defaults(goldens: list, spec: ConversationSpec) -> None:
+    for golden in goldens:
+        if spec.mode is not None:
+            from harness_evals.conversation.golden import ConversationMode
+
+            golden.mode = ConversationMode(spec.mode)
+        if spec.max_turns is not None:
+            golden.max_turns = spec.max_turns
+        if spec.max_elicitation_rounds is not None:
+            golden.max_elicitation_rounds = spec.max_elicitation_rounds
+
+
+def _resolve_simulator_llm(spec: ConversationSpec, judge_llm: BaseLLM | None) -> BaseLLM | None:
+    if spec.simulator_llm is not None:
+        return build_llm(spec.simulator_llm)
+    return judge_llm
+
+
+def _build_human_input_simulator(spec: ConversationSpec, simulator_llm: BaseLLM | None):
+    from harness_evals.conversation.adapters.harness_sse import HarnessSseElicitationAdapter
+    from harness_evals.conversation.human_input import HumanInputSimulator
+
+    adapter = None
+    if spec.elicitation_adapter == "harness_sse":
+        adapter = HarnessSseElicitationAdapter()
+    elif spec.elicitation_adapter is not None:
+        raise HarnessEvalsError(
+            f"Unknown conversation.elicitation_adapter {spec.elicitation_adapter!r}. Valid values: harness_sse"
+        )
+    return HumanInputSimulator(simulator_llm, adapter=adapter)
 
 
 def _resolve_judge_llm(cfg: EvalConfig, target: BaseTarget) -> BaseLLM | None:

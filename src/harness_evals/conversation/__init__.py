@@ -10,6 +10,11 @@ from harness_evals.conversation.graph import (
     SimulationNode,
     StopNode,
 )
+from harness_evals.conversation.human_input import (
+    ElicitationAdapter,
+    HumanInputSimulator,
+    PendingHumanInput,
+)
 from harness_evals.conversation.runner import (
     evaluate_conversation,
     evaluate_conversations,
@@ -21,6 +26,9 @@ __all__ = [
     "ConversationGolden",
     "ConversationMode",
     "ConversationSimulator",
+    "ElicitationAdapter",
+    "HumanInputSimulator",
+    "PendingHumanInput",
     "Edge",
     "LLMNode",
     "ScriptedNode",

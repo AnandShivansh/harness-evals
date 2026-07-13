@@ -19,6 +19,7 @@ class TestConversationGolden:
         )
         assert g.scenario == "User asks about refund policy"
         assert g.max_turns == 10
+        assert g.max_elicitation_rounds == 10
         assert g.turns is None
 
     def test_with_turns(self):
@@ -93,18 +94,45 @@ class TestConversationGolden:
 
     def test_roundtrip(self):
         original = ConversationGolden(
+            id="roundtrip",
             scenario="Roundtrip test",
             expected_outcome="Passes",
             context=["ctx1", "ctx2"],
             max_turns=7,
+            max_elicitation_rounds=3,
+            initial_prompt="Start here",
             user_persona="Developer",
+            elicitation_hints={
+                "intents": {"name": "testconnector"},
+                "yaml": {"default_action": "accept"},
+            },
             metadata={"key": "value"},
             tags={"env": "test"},
         )
         restored = ConversationGolden.from_dict(original.to_dict())
+        assert restored.id == original.id
         assert restored.scenario == original.scenario
         assert restored.max_turns == original.max_turns
+        assert restored.max_elicitation_rounds == original.max_elicitation_rounds
+        assert restored.initial_prompt == original.initial_prompt
+        assert restored.elicitation_hints == original.elicitation_hints
         assert restored.metadata == original.metadata
+
+    def test_rejects_invalid_max_turns(self):
+        with pytest.raises(ValueError, match="max_turns"):
+            ConversationGolden(scenario="S", expected_outcome="O", max_turns=0)
+
+    def test_rejects_invalid_max_elicitation_rounds(self):
+        with pytest.raises(ValueError, match="max_elicitation_rounds"):
+            ConversationGolden(scenario="S", expected_outcome="O", max_elicitation_rounds=0)
+
+    def test_rejects_non_dict_elicitation_hints(self):
+        with pytest.raises(TypeError, match="elicitation_hints"):
+            ConversationGolden(scenario="S", expected_outcome="O", elicitation_hints=[])  # type: ignore[arg-type]
+
+    def test_rejects_invalid_sse_checks(self):
+        with pytest.raises(TypeError, match="sse_checks"):
+            ConversationGolden(scenario="S", expected_outcome="O", metadata={"sse_checks": "bad"})
 
 
 @pytest.mark.unit

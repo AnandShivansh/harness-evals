@@ -320,11 +320,18 @@ async def _evaluate_dataset_conversation(
     *,
     concurrency: int | None = None,
     simulator_llm: BaseLLM | None = None,
+    human_input_simulator: object | None = None,
+    elicitation_simulator: object | None = None,
 ) -> list[list[Score]]:
     """Internal helper: evaluate a list of ConversationGolden instances."""
     from harness_evals.conversation.simulator import ConversationSimulator
 
-    simulator = ConversationSimulator(simulator_llm, max_concurrent=concurrency or 10)
+    resolved_simulator = human_input_simulator or elicitation_simulator
+    simulator = ConversationSimulator(
+        simulator_llm,
+        max_concurrent=concurrency or 10,
+        human_input_simulator=resolved_simulator,  # type: ignore[arg-type]
+    )
     eval_cases = await simulator.simulate_batch(goldens, agent_fn)
 
     scored = await asyncio.gather(*[a_evaluate(ec, metrics) for ec in eval_cases])
@@ -346,6 +353,8 @@ async def evaluate_dataset(
     *,
     concurrency: int | None = None,
     simulator_llm: BaseLLM | None = None,
+    human_input_simulator: object | None = None,
+    elicitation_simulator: object | None = None,
 ) -> list[list[Score]]:
     """Run an agent on goldens, then evaluate each resulting EvalCase.
 
@@ -421,6 +430,7 @@ async def evaluate_dataset(
             sinks,
             concurrency=concurrency,
             simulator_llm=simulator_llm,
+            human_input_simulator=human_input_simulator or elicitation_simulator,
         )
 
     return await _evaluate_dataset_single(
