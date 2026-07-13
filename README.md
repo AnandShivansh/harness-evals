@@ -381,8 +381,15 @@ message metadata, the simulator generates a continuation payload and calls the
 agent again until the turn completes or `max_elicitation_rounds` is reached.
 
 Configure the target explicitly for your agent's event names and request body
-shape. Optional `conversation.elicitation_adapter` values (such as
-`harness_sse`) add protocol-specific response builders.
+shape. Load the adapter via ``plugins`` when using Harness SSE elicitation:
+
+```yaml
+plugins:
+  - examples.harness_sse_elicitation_adapter
+
+conversation:
+  elicitation_adapter: harness_sse
+```
 
 ```yaml
 name: my-agent-conversation
@@ -392,7 +399,7 @@ conversation:
   max_turns: 1
   max_elicitation_rounds: 6
   simulator_llm: {provider: openai, name: gpt-4o-mini}
-  # elicitation_adapter: harness_sse   # optional protocol adapter
+  # elicitation_adapter: harness_sse   # requires examples.harness_sse_elicitation_adapter plugin
 
 dataset: ./examples/harness-agent.goldens.jsonl
 

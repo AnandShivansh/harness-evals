@@ -449,16 +449,12 @@ def _resolve_simulator_llm(spec: ConversationSpec, judge_llm: BaseLLM | None) ->
 
 
 def _build_human_input_simulator(spec: ConversationSpec, simulator_llm: BaseLLM | None):
-    from harness_evals.conversation.adapters.harness_sse import HarnessSseElicitationAdapter
     from harness_evals.conversation.human_input import HumanInputSimulator
+    from harness_evals.plugins import elicitation_adapter
 
     adapter = None
-    if spec.elicitation_adapter == "harness_sse":
-        adapter = HarnessSseElicitationAdapter()
-    elif spec.elicitation_adapter is not None:
-        raise HarnessEvalsError(
-            f"Unknown conversation.elicitation_adapter {spec.elicitation_adapter!r}. Valid values: harness_sse"
-        )
+    if spec.elicitation_adapter is not None:
+        adapter = elicitation_adapter(spec.elicitation_adapter)()
     return HumanInputSimulator(simulator_llm, adapter=adapter)
 
 
