@@ -11,6 +11,7 @@ from typing import Any
 from harness_evals.core.golden import Golden
 from harness_evals.core.types import Message
 from harness_evals.errors import TargetInvocationError
+from harness_evals.logging_config import compact_json
 from harness_evals.plugins import register_target
 from harness_evals.targets.base import ConversationTarget
 from harness_evals.targets.streaming_http import StreamingHttpTarget, _decode, _parse_sse
@@ -83,6 +84,7 @@ class ConversationalStreamingHttpTarget(StreamingHttpTarget, ConversationTarget)
         interaction_id = self._last_metadata_value(decoded, "interaction_id")
         event_names = [name for name, _payload in decoded]
         request_kind = "human_input" if continuation is not None else "user"
+        entity_mutations = [payload for name, payload in decoded if name == "entity_mutation"]
         logger.debug(
             "ConversationalStreamingHttpTarget %s: conversation_id=%s session_id=%s events=%s pending=%s",
             request_kind,
@@ -91,6 +93,12 @@ class ConversationalStreamingHttpTarget(StreamingHttpTarget, ConversationTarget)
             event_names,
             (pending or {}).get("type"),
         )
+        if entity_mutations:
+            logger.debug(
+                "ConversationalStreamingHttpTarget %s entity_mutation payload=%s",
+                request_kind,
+                compact_json(entity_mutations),
+            )
 
         metadata = {
             **(metadata_extra or {}),

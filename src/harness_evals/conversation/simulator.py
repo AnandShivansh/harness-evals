@@ -20,6 +20,7 @@ from harness_evals.conversation.human_input import HumanInputSimulator, PendingH
 from harness_evals.core.eval_case import EvalCase
 from harness_evals.core.types import Message
 from harness_evals.llm.base import BaseLLM
+from harness_evals.logging_config import compact_json
 
 _logger = logging.getLogger(__name__)
 
@@ -344,6 +345,14 @@ class ConversationSimulator:
                 pending.correlation_id,
             )
             human_input = await self.human_input_simulator.respond(pending, golden, history)
+            _logger.debug(
+                "Elicitation round %d/%d human_input: type=%s correlation_id=%s response=%s",
+                rounds + 1,
+                golden.max_elicitation_rounds,
+                pending.type,
+                pending.correlation_id,
+                compact_json(human_input),
+            )
             assistant_msg = await self._call_agent(agent_fn, history, human_input=human_input)
             _merge_sse_events(accumulated_sse, assistant_msg.metadata)
             rounds += 1

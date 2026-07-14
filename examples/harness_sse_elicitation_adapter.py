@@ -36,28 +36,80 @@ from harness_evals.core.types import Message
 from harness_evals.llm.base import BaseLLM
 from harness_evals.plugins import register_elicitation_adapter
 
-_LLM_SYSTEM_EVENT_SCHEMA = {
+_LLM_RESULT_BASE = {
+    "success": {"type": "boolean"},
+    "action_id": {"type": "string"},
+}
+
+_LLM_FORM_VALUE_ITEMS = {
+    "type": "object",
+    "properties": {
+        "label": {"type": "string"},
+        "value": {"type": "string"},
+    },
+    "required": ["label", "value"],
+}
+
+_LLM_FORM_SCHEMA = {
     "type": "object",
     "required": ["result"],
     "properties": {
         "result": {
             "type": "object",
-            "required": ["success", "action_id"],
+            "required": ["success", "action_id", "form_values"],
             "properties": {
-                "success": {"type": "boolean"},
-                "action_id": {"type": "string"},
-                "free_text": {"type": "string"},
-                "selected_value": {"type": "string"},
-                "form_values": {"type": "object"},
-                "yaml": {"type": "string"},
-                "entity_type": {"type": "string"},
-                "entity_info": {"type": "object"},
-                "request_action": {"type": "string"},
-                "tool_input": {"type": "object"},
+                **_LLM_RESULT_BASE,
+                "form_values": {
+                    "type": "array",
+                    "items": _LLM_FORM_VALUE_ITEMS,
+                },
             },
         }
     },
 }
+
+_LLM_FREE_TEXT_SCHEMA = {
+    "type": "object",
+    "required": ["result"],
+    "properties": {
+        "result": {
+            "type": "object",
+            "required": ["success", "action_id", "free_text"],
+            "properties": {
+                **_LLM_RESULT_BASE,
+                "free_text": {"type": "string"},
+            },
+        }
+    },
+}
+
+_LLM_SELECT_SCHEMA = {
+    "type": "object",
+    "required": ["result"],
+    "properties": {
+        "result": {
+            "type": "object",
+            "required": ["success", "action_id", "selected_value"],
+            "properties": {
+                **_LLM_RESULT_BASE,
+                "selected_value": {"type": "string"},
+            },
+        }
+    },
+}
+
+
+def _llm_schema_for_pending(pending: PendingHumanInput) -> dict:
+    if pending.type == "elicitation_form":
+        return _LLM_FORM_SCHEMA
+    if pending.type == "elicitation_free_text":
+        return _LLM_FREE_TEXT_SCHEMA
+    if pending.type == "elicitation_select":
+        content = pending.payload.get("content") or {}
+        if content.get("fields"):
+            return _LLM_FORM_SCHEMA
+        return _LLM_SELECT_SCHEMA
+    raise ValueError(f"Unsupported LLM elicitation type {pending.type!r}")
 
 
 @register_elicitation_adapter("harness_sse")
@@ -74,6 +126,8 @@ class HarnessSseElicitationAdapter(ElicitationAdapter):
         history: list[Message],
     ) -> dict:
         if not golden.elicitation_hints:
+            if pending.type == "elicitation_yaml":
+                return self._with_capability_id(self._yaml_response(pending.payload, golden), pending)
             return self._with_capability_id(await self._llm_system_event(pending, golden, history), pending)
 
         payload = pending.payload
@@ -122,21 +176,20 @@ Use action_id "respond" for form/free_text/select and "accept" for yaml review u
 payload actions suggest otherwise.
 
 Result field guide by type:
-- elicitation_form: include form_values mapping each field label to the chosen option value
+- elicitation_form: include form_values as an array of {{label, value}} objects for each field
 - elicitation_free_text: include free_text with a concise answer
 - elicitation_select: include selected_value matching one of the offered options when present
-- elicitation_yaml: include action_id accept, echo yaml from the payload content, and include
-  entity_type/entity_info/request_action/tool_input when present in the payload
 
 Always set success=true."""
 
-        raw = await self.llm.generate_json(prompt, _LLM_SYSTEM_EVENT_SCHEMA)
+        raw = await self.llm.generate_json(prompt, _llm_schema_for_pending(pending))
         result = raw.get("result") if isinstance(raw.get("result"), dict) else raw
         if not isinstance(result, dict):
             raise ValueError(f"LLM elicitation response must include a result object, got {raw!r}")
+        normalized = _normalize_llm_result(result, pending)
         return {
             "event_type": "action_completed",
-            "result": {k: v for k, v in result.items() if v is not None},
+            "result": {k: v for k, v in normalized.items() if v is not None},
         }
 
     def _form_response(self, payload: dict, golden: ConversationGolden) -> dict:
@@ -247,6 +300,30 @@ class ElicitationSimulator(HumanInputSimulator):
         history: list[Message],
     ) -> dict:
         return await self.respond(elicitation, golden, history)
+
+
+def _normalize_llm_result(result: dict, pending: PendingHumanInput) -> dict:
+    normalized = dict(result)
+    form_values = normalized.get("form_values")
+    if isinstance(form_values, list):
+        normalized["form_values"] = {
+            str(item.get("label")): str(item.get("value"))
+            for item in form_values
+            if isinstance(item, dict) and item.get("label") is not None and item.get("value") is not None
+        }
+    if pending.type == "elicitation_select" and "form_values" not in normalized:
+        content = pending.payload.get("content") or {}
+        question = str(
+            content.get("question")
+            or content.get("label")
+            or pending.payload.get("title")
+            or pending.payload.get("subtitle")
+            or ""
+        )
+        selected = normalized.get("selected_value")
+        if question and selected:
+            normalized["form_values"] = {question: str(selected)}
+    return normalized
 
 
 def _select_option(options: list, desired: str) -> str:

@@ -120,6 +120,81 @@ async def test_select_elicitation_maps_question_to_intent():
 
 
 @pytest.mark.unit
+async def test_adapter_accepts_yaml_without_elicitation_hints():
+    yaml_text = "connector:\n  identifier: testconnector\n"
+    pending = PendingHumanInput.from_metadata(
+        {
+            "type": "elicitation_yaml",
+            "payload": {
+                "review_id": "rev-yaml",
+                "content": {"yaml": yaml_text, "language": "yaml"},
+                "entity_info": {"entity_type": "connector", "request_action": "CREATE_CONNECTOR"},
+                "tool_input": {"resource_type": "connector"},
+            },
+        }
+    )
+    golden = ConversationGolden(
+        scenario="Create a Kubernetes connector named testconnector",
+        expected_outcome="Connector testconnector created",
+        context=["Org: AI_Devops, Project: AICHAT"],
+    )
+
+    result = await HarnessSseElicitationAdapter().respond(pending, golden, [])
+
+    assert result["capability_id"] == "rev-yaml"
+    assert result["result"]["action_id"] == "accept"
+    assert result["result"]["yaml"] == yaml_text
+
+
+@pytest.mark.unit
+async def test_adapter_uses_llm_for_select_without_elicitation_hints():
+    class ScriptedLLM(BaseLLM):
+        async def generate(self, prompt: str, **kwargs) -> str:
+            return ""
+
+        async def generate_json(self, prompt: str, schema: dict, **kwargs) -> dict:
+            return {
+                "result": {
+                    "success": True,
+                    "action_id": "respond",
+                    "selected_value": "Account",
+                }
+            }
+
+    golden = ConversationGolden(
+        scenario="Create a Kubernetes service named testservice at account scope",
+        expected_outcome="Service testservice created at account scope",
+        context=["Create the service at Account scope, not project scope"],
+    )
+    pending = PendingHumanInput.from_metadata(
+        {
+            "type": "elicitation_select",
+            "payload": {
+                "review_id": "ask-scope",
+                "title": "Service scope",
+                "content": {
+                    "question": "What scope should this service be created at?",
+                    "options": [
+                        {"label": "Project (Recommended)", "value": "Project (Recommended)"},
+                        {"label": "Account", "value": "Account"},
+                    ],
+                },
+            },
+        }
+    )
+
+    adapter = HarnessSseElicitationAdapter()
+    adapter.llm = ScriptedLLM()
+    result = await adapter.respond(pending, golden, [])
+
+    assert result["capability_id"] == "ask-scope"
+    assert result["result"]["selected_value"] == "Account"
+    assert result["result"]["form_values"] == {
+        "What scope should this service be created at?": "Account",
+    }
+
+
+@pytest.mark.unit
 async def test_adapter_uses_llm_when_elicitation_hints_are_omitted():
     class ScriptedLLM(BaseLLM):
         async def generate(self, prompt: str, **kwargs) -> str:
@@ -130,7 +205,7 @@ async def test_adapter_uses_llm_when_elicitation_hints_are_omitted():
                 "result": {
                     "success": True,
                     "action_id": "respond",
-                    "free_text": "testconnector",
+                    "form_values": [{"label": "Connector name", "value": "testconnector"}],
                 }
             }
 
@@ -141,10 +216,19 @@ async def test_adapter_uses_llm_when_elicitation_hints_are_omitted():
     )
     pending = PendingHumanInput.from_metadata(
         {
-            "type": "elicitation_free_text",
+            "type": "elicitation_form",
             "payload": {
-                "review_id": "ask-name",
-                "content": {"question": "What name would you like for the Kubernetes connector?"},
+                "review_id": "ask-form",
+                "content": {
+                    "fields": [
+                        {
+                            "label": "Connector name",
+                            "options": [
+                                {"label": "testconnector", "value": "testconnector"},
+                            ],
+                        }
+                    ]
+                },
             },
         }
     )
@@ -153,8 +237,8 @@ async def test_adapter_uses_llm_when_elicitation_hints_are_omitted():
     adapter.llm = ScriptedLLM()
     result = await adapter.respond(pending, golden, [])
 
-    assert result["capability_id"] == "ask-name"
-    assert result["result"]["free_text"] == "testconnector"
+    assert result["capability_id"] == "ask-form"
+    assert result["result"]["form_values"] == {"Connector name": "testconnector"}
 
 
 @pytest.mark.unit

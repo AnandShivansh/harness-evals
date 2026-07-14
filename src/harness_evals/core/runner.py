@@ -11,7 +11,7 @@ from harness_evals.core.golden import Golden
 from harness_evals.core.metric import BaseMetric
 from harness_evals.core.score import Score
 from harness_evals.core.sink import BaseSink
-from harness_evals.logging_config import truncate_repr
+from harness_evals.logging_config import compact_json, truncate_repr
 from harness_evals.summary import ScoreSummary, summarize
 
 if TYPE_CHECKING:
@@ -335,6 +335,36 @@ async def _evaluate_dataset_conversation(
     eval_cases = await simulator.simulate_batch(goldens, agent_fn)
 
     scored = await asyncio.gather(*[a_evaluate(ec, metrics) for ec in eval_cases])
+
+    for idx, (golden, eval_case, scores) in enumerate(zip(goldens, eval_cases, scored, strict=True)):
+        golden_id = getattr(golden, "id", None) or truncate_repr(golden.scenario)
+        message_summary = (
+            [(msg.role, len(msg.content or "")) for msg in eval_case.messages] if eval_case.messages else []
+        )
+        sse_events = (eval_case.metadata or {}).get("sse_events") or {}
+        entity_mutations = sse_events.get("entity_mutation") or []
+        metric_names = ", ".join(score.name for score in scores)
+        _runner_logger.debug(
+            "[%d/%d] golden=%s messages=%s entity_mutation=%s metrics=[%s]",
+            idx + 1,
+            len(goldens),
+            golden_id,
+            message_summary,
+            compact_json(entity_mutations) if entity_mutations else "none",
+            metric_names,
+        )
+        for score in scores:
+            if score.passed:
+                continue
+            _runner_logger.debug(
+                "Metric failed golden=%s name=%s value=%.2f threshold=%.2f reason=%s metadata=%s",
+                golden_id,
+                score.name,
+                score.value,
+                score.threshold,
+                truncate_repr(score.reason, max_len=200),
+                compact_json(score.metadata) if score.metadata else "{}",
+            )
 
     if sinks:
         for eval_case, scores in zip(eval_cases, scored, strict=True):
