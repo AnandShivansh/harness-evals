@@ -56,14 +56,14 @@ def test_harness_agent_new_goldens_load():
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ("golden_id", "resource_type", "identifier", "has_form"),
+    ("golden_id", "resource_type", "identifier_check", "has_form"),
     [
-        ("k8s-connector-create", "connector", "testconnector", True),
-        ("k8s-pipeline-create", "pipeline_v1", "testk8spipeline", False),
-        ("k8s-service-account-create", "service", "testservice", True),
+        ("k8s-connector-create", "connector", {"equals": "testconnector"}, True),
+        ("k8s-pipeline-create", "pipeline_v1", {"equals": "testk8spipeline"}, False),
+        ("k8s-service-account-create", "service", {"contains": "testservice"}, False),
     ],
 )
-def test_harness_agent_goldens_have_outcome_checks(golden_id, resource_type, identifier, has_form):
+def test_harness_agent_goldens_have_outcome_checks(golden_id, resource_type, identifier_check, has_form):
     golden = _golden_by_id(golden_id)
     checks = golden.metadata["sse_checks"]
 
@@ -71,7 +71,7 @@ def test_harness_agent_goldens_have_outcome_checks(golden_id, resource_type, ide
         assert {"event": "elicitation_form", "exists": True} in checks
     assert {"event": "elicitation_yaml", "exists": True} in checks
     assert {"event": "entity_mutation", "path": "$.resource_type", "equals": resource_type} in checks
-    assert {"event": "entity_mutation", "path": "$.identifier", "equals": identifier} in checks
+    assert {"event": "entity_mutation", "path": "$.identifier", **identifier_check} in checks
     assert {"event": "assistant_message", "exists": True} in checks
 
 

@@ -16,16 +16,18 @@ def _golden() -> ConversationGolden:
             "intents": {
                 "auth_method": "Inherit from Delegate",
                 "scope": "Project (Recommended)",
+                "project_id": "AICHAT",
                 "connector_name": "testconnector",
                 "delegate_selector": "hello",
             },
             "matchers": [
                 {"intent": "auth_method", "question_contains": ["auth", "authentication"]},
-                {"intent": "scope", "question_contains": ["scope", "project"]},
+                {"intent": "project_id", "question_contains": ["which project", "project in the", "project should"]},
+                {"intent": "scope", "question_contains": ["what scope", "at what scope", "scope should"]},
                 {"intent": "delegate_selector", "question_contains": ["delegate", "selector", "tag"]},
                 {
                     "intent": "connector_name",
-                    "question_contains": ["name would you like", "name for the", "identifier", "connector"],
+                    "question_contains": ["name would you like", "name for the", "identifier"],
                 },
             ],
             "yaml": {"default_action": "accept"},
@@ -116,6 +118,33 @@ async def test_select_elicitation_maps_question_to_intent():
     assert result["result"]["selected_value"] == "hello"
     assert result["result"]["form_values"] == {
         "Which delegate selector tag should be used for this connector?": "hello"
+    }
+
+
+@pytest.mark.unit
+async def test_project_question_maps_to_project_id_not_scope():
+    pending = PendingHumanInput.from_metadata(
+        {
+            "type": "elicitation_select",
+            "payload": {
+                "review_id": "ask-project",
+                "content": {
+                    "question": "Which project in the 'AI_Devops' org should the connector be created in?",
+                    "options": [
+                        {"label": "AICHAT", "value": "AICHAT"},
+                        {"label": "Project", "value": "Project"},
+                    ],
+                },
+            },
+        }
+    )
+
+    result = await HarnessSseElicitationAdapter().respond(pending, _golden(), [])
+
+    assert result["capability_id"] == "ask-project"
+    assert result["result"]["selected_value"] == "AICHAT"
+    assert result["result"]["form_values"] == {
+        "Which project in the 'AI_Devops' org should the connector be created in?": "AICHAT"
     }
 
 

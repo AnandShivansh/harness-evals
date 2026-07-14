@@ -158,19 +158,26 @@ Deterministic golden with full `elicitation_hints` for that flow:
     "intents": {
       "auth_method": "Inherit from Delegate",
       "scope": "Project (Recommended)",
+      "project_id": "${HARNESS_PROJECT}",
       "connector_name": "testconnector",
       "delegate_selector": "${HARNESS_DELEGATE_SELECTOR:-hello}"
     },
     "matchers": [
       {"intent": "auth_method", "question_contains": ["auth", "authentication"]},
-      {"intent": "scope", "question_contains": ["scope", "project"]},
+      {"intent": "project_id", "question_contains": ["which project", "project in the", "project should"]},
+      {"intent": "scope", "question_contains": ["what scope", "at what scope", "scope should"]},
       {"intent": "delegate_selector", "question_contains": ["delegate", "selector", "tag"]},
-      {"intent": "connector_name", "question_contains": ["name would you like", "name for the", "identifier", "connector"]}
+      {"intent": "connector_name", "question_contains": ["name would you like", "name for the", "identifier"]}
     ],
     "yaml": {"default_action": "accept"}
   }
 }
 ```
+
+Matchers are evaluated in order, and the first match wins. Put specific prompts
+such as project selection before broad prompts such as scope, and avoid generic
+terms like `project` in a scope matcher when project identifiers are separate
+answers.
 
 See `examples/harness-agent-conversation.eval.yaml` for the full target and adapter
 configuration. For the hint-free variant shipped in the repo, see
