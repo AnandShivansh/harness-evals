@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -14,6 +15,8 @@ from harness_evals.plugins import register_target
 from harness_evals.targets.base import ConversationTarget
 from harness_evals.targets.streaming_http import StreamingHttpTarget, _decode, _parse_sse
 from harness_evals.targets.templating import render_headers
+
+logger = logging.getLogger(__name__)
 
 
 @register_target("conversational_streaming_http")
@@ -78,6 +81,16 @@ class ConversationalStreamingHttpTarget(StreamingHttpTarget, ConversationTarget)
         self._update_session(decoded)
         pending = self._pending_human_input(decoded)
         interaction_id = self._last_metadata_value(decoded, "interaction_id")
+        event_names = [name for name, _payload in decoded]
+        request_kind = "human_input" if continuation is not None else "user"
+        logger.debug(
+            "ConversationalStreamingHttpTarget %s: conversation_id=%s session_id=%s events=%s pending=%s",
+            request_kind,
+            self.conversation_id,
+            self.session_id,
+            event_names,
+            (pending or {}).get("type"),
+        )
 
         metadata = {
             **(metadata_extra or {}),
@@ -142,16 +155,17 @@ class ConversationalStreamingHttpTarget(StreamingHttpTarget, ConversationTarget)
     def _update_session(self, decoded: list[tuple[str, object]]) -> None:
         if not self.session_metadata_event or not self.session_fields:
             return
+        latest: dict | None = None
         for name, payload in decoded:
-            if name != self.session_metadata_event or not isinstance(payload, dict):
+            if name == self.session_metadata_event and isinstance(payload, dict):
+                latest = payload
+        if latest is None:
+            return
+        for context_key, payload_key in self.session_fields.items():
+            value = latest.get(payload_key)
+            if value is None:
                 continue
-            for context_key, payload_key in self.session_fields.items():
-                if self._session_value(context_key):
-                    continue
-                value = payload.get(payload_key)
-                if value is None:
-                    continue
-                self._set_session_value(context_key, str(value))
+            self._set_session_value(context_key, str(value))
 
     def _session_value(self, context_key: str) -> str | None:
         if context_key in self._session_context and self._session_context[context_key]:

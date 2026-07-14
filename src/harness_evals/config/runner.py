@@ -455,6 +455,8 @@ def _build_human_input_simulator(spec: ConversationSpec, simulator_llm: BaseLLM 
     adapter = None
     if spec.elicitation_adapter is not None:
         adapter = elicitation_adapter(spec.elicitation_adapter)()
+        if hasattr(adapter, "llm"):
+            adapter.llm = simulator_llm
     return HumanInputSimulator(simulator_llm, adapter=adapter)
 
 

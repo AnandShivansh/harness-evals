@@ -275,20 +275,39 @@ class ConversationSimulator:
     def _build_eval_case(self, golden: ConversationGolden, history: list[Message]) -> EvalCase:
         last_assistant = ""
         for msg in reversed(history):
-            if msg.role == "assistant":
-                last_assistant = msg.content or ""
+            if msg.role == "assistant" and msg.content:
+                last_assistant = msg.content
                 break
+        if not last_assistant:
+            for msg in reversed(history):
+                if msg.role == "assistant":
+                    last_assistant = msg.content or ""
+                    break
+
+        metadata = {
+            "scenario": golden.scenario,
+            "expected_outcome": golden.expected_outcome,
+            "n_turns": len(history),
+            **(golden.metadata or {}),
+        }
+        sse_events = _sse_events_from_history(history)
+        if sse_events:
+            metadata["sse_events"] = sse_events
+            metadata["sse_event_names"] = sorted(sse_events)
+        last_assistant_meta = next(
+            (msg.metadata for msg in reversed(history) if msg.role == "assistant" and msg.metadata),
+            None,
+        )
+        if isinstance(last_assistant_meta, dict):
+            for key in ("elicitation_rounds", "elicitation_error"):
+                if key in last_assistant_meta:
+                    metadata[key] = last_assistant_meta[key]
 
         return EvalCase(
             input=golden.scenario,
             output=last_assistant,
             messages=history,
-            metadata={
-                "scenario": golden.scenario,
-                "expected_outcome": golden.expected_outcome,
-                "n_turns": len(history),
-                **(golden.metadata or {}),
-            },
+            metadata=metadata,
             tags=golden.tags,
         )
 
@@ -302,21 +321,44 @@ class ConversationSimulator:
         if self.human_input_simulator is None:
             return assistant_msg
 
+        accumulated_sse: dict[str, list] = {}
+        _merge_sse_events(accumulated_sse, assistant_msg.metadata)
+
         rounds = 0
         while rounds < golden.max_elicitation_rounds:
             pending = _pending_human_input(assistant_msg)
             if pending is None:
-                return assistant_msg
+                _logger.debug(
+                    "Elicitation complete after %d round(s); last_content=%r events=%s",
+                    rounds,
+                    assistant_msg.content,
+                    sorted((assistant_msg.metadata or {}).get("sse_events", {})),
+                )
+                return _attach_sse_events(assistant_msg, accumulated_sse)
 
+            _logger.debug(
+                "Elicitation round %d/%d: pending=%s correlation_id=%s",
+                rounds + 1,
+                golden.max_elicitation_rounds,
+                pending.type,
+                pending.correlation_id,
+            )
             human_input = await self.human_input_simulator.respond(pending, golden, history)
             assistant_msg = await self._call_agent(agent_fn, history, human_input=human_input)
+            _merge_sse_events(accumulated_sse, assistant_msg.metadata)
             rounds += 1
+
+        _logger.warning(
+            "Elicitation stopped: max_elicitation_rounds=%d exceeded; events=%s",
+            golden.max_elicitation_rounds,
+            sorted(accumulated_sse),
+        )
 
         metadata = dict(assistant_msg.metadata or {})
         metadata["elicitation_error"] = "max_elicitation_rounds_exceeded"
         metadata["elicitation_rounds"] = rounds
         assistant_msg.metadata = metadata
-        return assistant_msg
+        return _attach_sse_events(assistant_msg, accumulated_sse)
 
     async def _call_agent(
         self,
@@ -340,6 +382,35 @@ class ConversationSimulator:
             "agent_fn must accept a 'human_input' or 'system_event' keyword argument "
             "when human-input simulation is enabled"
         )
+
+
+def _merge_sse_events(accumulator: dict[str, list], metadata: dict | None) -> dict[str, list]:
+    if not metadata:
+        return accumulator
+    events = metadata.get("sse_events")
+    if not isinstance(events, dict):
+        return accumulator
+    for name, payloads in events.items():
+        if isinstance(payloads, list):
+            accumulator.setdefault(name, []).extend(payloads)
+    return accumulator
+
+
+def _attach_sse_events(message: Message, sse_events: dict[str, list]) -> Message:
+    if not sse_events:
+        return message
+    metadata = dict(message.metadata or {})
+    metadata["sse_events"] = sse_events
+    message.metadata = metadata
+    return message
+
+
+def _sse_events_from_history(history: list[Message]) -> dict[str, list]:
+    accumulated: dict[str, list] = {}
+    for msg in history:
+        if msg.role == "assistant":
+            _merge_sse_events(accumulated, msg.metadata)
+    return accumulated
 
 
 def _pending_human_input(message: Message) -> PendingHumanInput | None:

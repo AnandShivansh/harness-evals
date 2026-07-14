@@ -79,6 +79,15 @@ def test_config_runner_replays_k8s_connector_flow_through_conversation_target(tm
                     ],
                     "yaml": {"default_action": "accept"},
                 },
+                "metadata": {
+                    "sse_checks": [
+                        {"event": "elicitation_form", "exists": True},
+                        {"event": "elicitation_yaml", "exists": True},
+                        {"event": "entity_mutation", "path": "$.resource_type", "equals": "connector"},
+                        {"event": "entity_mutation", "path": "$.identifier", "equals": "testconnector"},
+                        {"event": "assistant_message", "exists": True},
+                    ]
+                },
             }
         )
         + "\n",
@@ -90,6 +99,7 @@ def test_config_runner_replays_k8s_connector_flow_through_conversation_target(tm
 name: conversation-runner-test
 plugins:
   - examples.harness_sse_elicitation_adapter
+  - examples.sse_events_match_metric
 conversation:
   mode: simulate
   max_turns: 1
@@ -126,6 +136,10 @@ target:
     - assistant_message
 metrics:
   - conversation_always_pass
+  - kind: sse_events_match
+    threshold: 0.8
+    params:
+      row_checks_key: sse_checks
 sinks: []
 """,
         encoding="utf-8",
@@ -145,3 +159,7 @@ sinks: []
     assert requests[2]["system_event"]["result"]["free_text"] == "testconnector"
     assert requests[4]["system_event"]["result"]["free_text"] == "hello"
     assert requests[5]["system_event"]["result"]["action_id"] == "accept"
+
+    sse_score = next(score for score in scores[0] if score.name == "sse_events_match")
+    assert sse_score.passed
+    assert sse_score.value == 1.0

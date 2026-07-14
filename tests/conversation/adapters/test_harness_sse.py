@@ -5,6 +5,7 @@ from examples.harness_sse_elicitation_adapter import HarnessSseElicitationAdapte
 
 from harness_evals.conversation import ConversationGolden
 from harness_evals.conversation.human_input import PendingHumanInput
+from harness_evals.llm.base import BaseLLM
 
 
 def _golden() -> ConversationGolden:
@@ -87,6 +88,73 @@ async def test_free_text_elicitation_maps_question_to_intent():
 
     assert result["capability_id"] == "ask-name"
     assert result["result"] == {"success": True, "action_id": "respond", "free_text": "testconnector"}
+
+
+@pytest.mark.unit
+async def test_select_elicitation_maps_question_to_intent():
+    pending = PendingHumanInput.from_metadata(
+        {
+            "type": "elicitation_select",
+            "payload": {
+                "review_id": "ask-delegate",
+                "title": "Select a delegate selector tag",
+                "content": {
+                    "question": "Which delegate selector tag should be used for this connector?",
+                    "options": [
+                        {"label": "hello", "value": "hello"},
+                        {"label": "prod-delegate", "value": "prod-delegate"},
+                    ],
+                },
+            },
+        }
+    )
+
+    result = await HarnessSseElicitationAdapter().respond(pending, _golden(), [])
+
+    assert result["capability_id"] == "ask-delegate"
+    assert result["result"]["action_id"] == "respond"
+    assert result["result"]["selected_value"] == "hello"
+    assert result["result"]["form_values"] == {
+        "Which delegate selector tag should be used for this connector?": "hello"
+    }
+
+
+@pytest.mark.unit
+async def test_adapter_uses_llm_when_elicitation_hints_are_omitted():
+    class ScriptedLLM(BaseLLM):
+        async def generate(self, prompt: str, **kwargs) -> str:
+            return ""
+
+        async def generate_json(self, prompt: str, schema: dict, **kwargs) -> dict:
+            return {
+                "result": {
+                    "success": True,
+                    "action_id": "respond",
+                    "free_text": "testconnector",
+                }
+            }
+
+    golden = ConversationGolden(
+        scenario="Create a Kubernetes connector named testconnector",
+        expected_outcome="Connector testconnector created",
+        context=["Org: AI_Devops, Project: AICHAT"],
+    )
+    pending = PendingHumanInput.from_metadata(
+        {
+            "type": "elicitation_free_text",
+            "payload": {
+                "review_id": "ask-name",
+                "content": {"question": "What name would you like for the Kubernetes connector?"},
+            },
+        }
+    )
+
+    adapter = HarnessSseElicitationAdapter()
+    adapter.llm = ScriptedLLM()
+    result = await adapter.respond(pending, golden, [])
+
+    assert result["capability_id"] == "ask-name"
+    assert result["result"]["free_text"] == "testconnector"
 
 
 @pytest.mark.unit

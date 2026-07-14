@@ -8,8 +8,8 @@
 #   PYTHONPATH=. poetry run harness-evals run examples/harness-agent-conversation.eval.yaml
 #
 # This example wires Harness-specific SSE event names and request body shapes
-# explicitly. Other agents can reuse the same conversation loop with different
-# target fields and optional elicitation adapters.
+# explicitly. Elicitation answers come from conversation.simulator_llm when the
+# golden omits elicitation_hints; keep harness_sse adapter for system_event wire format.
 
 name: harness-agent-conversation
 
@@ -53,6 +53,7 @@ target:
   human_input_events:
     - elicitation_form
     - elicitation_free_text
+    - elicitation_select
     - elicitation_yaml
   completion_events:
     - assistant_message
@@ -70,6 +71,7 @@ target:
     - assistant_tool_result
     - elicitation_form
     - elicitation_free_text
+    - elicitation_select
     - elicitation_yaml
     - entity_mutation
     - assistant_message

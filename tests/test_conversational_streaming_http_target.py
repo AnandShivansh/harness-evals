@@ -87,6 +87,46 @@ async def test_conversational_streaming_target_detects_pending_elicitation(monke
 
 
 @pytest.mark.unit
+async def test_conversational_streaming_target_uses_latest_stream_metadata(monkeypatch):
+    target = _harness_target()
+
+    def fake_execute(body: bytes, headers: dict[str, str]):
+        return (
+            _sse(
+                [
+                    (
+                        "stream_metadata",
+                        {
+                            "conversation_id": "conv-1",
+                            "session_id": "sess-initial",
+                            "interaction_id": "int-1",
+                        },
+                    ),
+                    (
+                        "stream_metadata",
+                        {
+                            "conversation_id": "conv-1",
+                            "session_id": "conv-1",
+                            "interaction_id": "int-1",
+                        },
+                    ),
+                    ("elicitation_form", {"review_id": "ask-1", "content": {"fields": []}}),
+                ]
+            ),
+            "text/event-stream",
+            5.0,
+            None,
+        )
+
+    monkeypatch.setattr(target, "_execute_with_retries", fake_execute)
+
+    await target.agenerate([Message(role="user", content="hello")])
+
+    assert target.conversation_id == "conv-1"
+    assert target.session_id == "conv-1"
+
+
+@pytest.mark.unit
 async def test_conversational_streaming_target_sends_human_input_and_completes(monkeypatch):
     target = _harness_target(capture_events=None)
     target.conversation_id = "conv-1"
@@ -133,7 +173,7 @@ async def test_conversational_streaming_target_sends_human_input_and_completes(m
         "session_id": "sess-1",
         "stream": True,
     }
-    assert target.session_id == "sess-1"
+    assert target.session_id == "conv-1"
     assert msg.content == "Connector created."
     assert msg.metadata["pending_human_input"] is None
     assert msg.metadata["sse_events"]["entity_mutation"][0]["identifier"] == "testconnector"
