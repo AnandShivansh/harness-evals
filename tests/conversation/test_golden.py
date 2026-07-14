@@ -1,5 +1,7 @@
 """Tests for ConversationGolden and dataset I/O."""
 
+import json
+
 import pytest
 
 from harness_evals.conversation import (
@@ -164,3 +166,71 @@ class TestConversationDatasetIO:
         path.write_text('{"not": "a list"}')
         with pytest.raises(ValueError, match="list"):
             load_conversation_dataset(path)
+
+    def test_load_resolves_env_values(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("PROJECT_NAME", "demo")
+        path = tmp_path / "test.jsonl"
+        path.write_text(
+            json.dumps(
+                {
+                    "scenario": "Create resource in ${PROJECT_NAME}",
+                    "expected_outcome": "Resource created",
+                    "context": ["Project: ${PROJECT_NAME}"],
+                }
+            )
+            + "\n"
+        )
+
+        loaded = load_conversation_dataset(path)
+
+        assert loaded[0].scenario == "Create resource in demo"
+        assert loaded[0].context == ["Project: demo"]
+
+    def test_load_missing_env_value_raises(self, tmp_path):
+        path = tmp_path / "test.jsonl"
+        path.write_text(
+            json.dumps(
+                {
+                    "scenario": "Create resource in ${MISSING_PROJECT_NAME}",
+                    "expected_outcome": "Resource created",
+                }
+            )
+            + "\n"
+        )
+
+        with pytest.raises(ValueError, match="MISSING_PROJECT_NAME"):
+            load_conversation_dataset(path)
+
+    def test_load_uses_inline_env_default(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("HARNESS_DELEGATE_SELECTOR", raising=False)
+        path = tmp_path / "test.jsonl"
+        path.write_text(
+            json.dumps(
+                {
+                    "scenario": "Create connector with ${HARNESS_DELEGATE_SELECTOR:-hello}",
+                    "expected_outcome": "Connector created",
+                }
+            )
+            + "\n"
+        )
+
+        loaded = load_conversation_dataset(path)
+
+        assert loaded[0].scenario == "Create connector with hello"
+
+    def test_load_inline_env_default_overridden_by_env(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("HARNESS_DELEGATE_SELECTOR", "prod-delegate")
+        path = tmp_path / "test.jsonl"
+        path.write_text(
+            json.dumps(
+                {
+                    "scenario": "Create connector with ${HARNESS_DELEGATE_SELECTOR:-hello}",
+                    "expected_outcome": "Connector created",
+                }
+            )
+            + "\n"
+        )
+
+        loaded = load_conversation_dataset(path)
+
+        assert loaded[0].scenario == "Create connector with prod-delegate"

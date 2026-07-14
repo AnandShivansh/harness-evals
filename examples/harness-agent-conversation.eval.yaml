@@ -3,13 +3,16 @@
 # Run:
 #   export SSE_ENDPOINT_URL=http://localhost:8000/stream
 #   export HARNESS_ACCOUNT=...
+#   export HARNESS_ORG=...
+#   export HARNESS_PROJECT=...
+#   export HARNESS_DELEGATE_SELECTOR=...   # optional; golden uses ${HARNESS_DELEGATE_SELECTOR:-hello}
 #   export TOKEN=...
 #   export OPENAI_API_KEY=...
 #   PYTHONPATH=. poetry run harness-evals run examples/harness-agent-conversation.eval.yaml
 #
 # This example wires Harness-specific SSE event names and request body shapes
-# explicitly. Elicitation answers come from conversation.simulator_llm when the
-# golden omits elicitation_hints; keep harness_sse adapter for system_event wire format.
+# explicitly. Goldens include elicitation_hints for stable Harness system_event
+# answers; simulator_llm remains available for hint-free scenarios.
 
 name: harness-agent-conversation
 
@@ -19,9 +22,7 @@ plugins:
 
 conversation:
   mode: simulate
-  max_turns: 1
-  max_elicitation_rounds: 6
-  simulator_llm: {provider: openai, name: gpt-4o-mini}
+  simulator_llm: {provider: openai, name: gpt-4o}
   elicitation_adapter: harness_sse
 
 dataset: ./harness-agent.goldens.jsonl

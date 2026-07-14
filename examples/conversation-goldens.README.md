@@ -51,17 +51,17 @@ questions each run. Put expectations in natural language and let
 ```json
 {
   "id": "k8s-connector-create",
-  "scenario": "Create a Kubernetes connector named testconnector in the AICHAT project",
-  "expected_outcome": "Connector 'testconnector' created with Inherit from Delegate auth, project scope, delegate selector 'hello'",
+  "scenario": "Create a Kubernetes connector named testconnector in the ${HARNESS_PROJECT} project",
+  "expected_outcome": "Connector 'testconnector' created with Inherit from Delegate auth, project scope, delegate selector '${HARNESS_DELEGATE_SELECTOR:-hello}'",
   "mode": "simulate",
   "max_turns": 1,
   "max_elicitation_rounds": 6,
   "initial_prompt": "Create a k8s connector named testconnector",
   "user_persona": "Platform engineer who provides reasonable defaults when the agent asks",
   "context": [
-    "Org: AI_Devops, Project: AICHAT",
+    "Org: ${HARNESS_ORG}, Project: ${HARNESS_PROJECT}",
     "Prefer Inherit from Delegate auth and project-level scope",
-    "Use delegate selector tag hello"
+    "Use delegate selector tag ${HARNESS_DELEGATE_SELECTOR:-hello}"
   ],
   "metadata": {
     "sse_checks": [
@@ -82,6 +82,10 @@ For Harness SSE agents, pair this golden with:
 - `conversation.elicitation_adapter: harness_sse` and `plugins: [examples.harness_sse_elicitation_adapter]`
 
 See `examples/harness-agent.goldens.jsonl` and `examples/harness-agent-conversation.eval.yaml`.
+Set `HARNESS_ORG` and `HARNESS_PROJECT` before loading the example so the
+dataset can run against any Harness project. Optional values can use
+``${VAR:-default}`` syntax in the golden file (for example
+``${HARNESS_DELEGATE_SELECTOR:-hello}``).
 
 Tradeoffs: less golden boilerplate and more resilient to changing agent prompts, but
 answers are non-deterministic and cost LLM tokens.
@@ -95,7 +99,7 @@ to intent keys with matchers, then supply the desired answer per intent:
 "elicitation_hints": {
   "intents": {
     "connector_name": "testconnector",
-    "delegate_selector": "hello"
+    "delegate_selector": "${HARNESS_DELEGATE_SELECTOR:-hello}"
   },
   "matchers": [
     {"intent": "connector_name", "question_contains": ["name", "identifier", "connector"]},
@@ -131,7 +135,7 @@ like this:
 | `turn2` | `system_event` with `form_values` | `elicitation_free_text` for connector name |
 | `turn3` | `system_event` with `free_text: testconnector` | `elicitation_yaml` approval |
 | `turn4` | `system_event` accepting YAML | `elicitation_free_text` for delegate selector |
-| `turn5` | `system_event` with `free_text: hello` | Updated `elicitation_yaml` approval |
+| `turn5` | `system_event` with `free_text: ${HARNESS_DELEGATE_SELECTOR:-hello}` | Updated `elicitation_yaml` approval |
 | `turn6` | `system_event` accepting updated YAML | `entity_mutation` and final `assistant_message` |
 
 The eval YAML wires Harness-specific target fields:
@@ -144,8 +148,8 @@ Deterministic golden with full `elicitation_hints` for that flow:
 ```json
 {
   "id": "k8s-connector-create",
-  "scenario": "Create a Kubernetes connector in the AICHAT project",
-  "expected_outcome": "Connector 'testconnector' created with Inherit from Delegate auth, project scope, delegate selector 'hello'",
+  "scenario": "Create a Kubernetes connector in the ${HARNESS_PROJECT} project",
+  "expected_outcome": "Connector 'testconnector' created with Inherit from Delegate auth, project scope, delegate selector '${HARNESS_DELEGATE_SELECTOR:-hello}'",
   "mode": "simulate",
   "max_turns": 1,
   "max_elicitation_rounds": 6,
@@ -155,7 +159,7 @@ Deterministic golden with full `elicitation_hints` for that flow:
       "auth_method": "Inherit from Delegate",
       "scope": "Project (Recommended)",
       "connector_name": "testconnector",
-      "delegate_selector": "hello"
+      "delegate_selector": "${HARNESS_DELEGATE_SELECTOR:-hello}"
     },
     "matchers": [
       {"intent": "auth_method", "question_contains": ["auth", "authentication"]},

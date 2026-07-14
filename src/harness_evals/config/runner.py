@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import inspect
 import logging
-import os
-import re
 from collections import defaultdict
 from typing import Any
 
@@ -27,6 +25,7 @@ from harness_evals.core.metric import BaseMetric
 from harness_evals.core.runner import evaluate_dataset
 from harness_evals.core.score import Score
 from harness_evals.core.sink import BaseSink
+from harness_evals.env import resolve_env_in_value
 from harness_evals.errors import BaselineRegressionError, HarnessEvalsError, UnknownMetricError
 from harness_evals.llm.base import BaseLLM
 from harness_evals.logging_config import dataset_sample_summary
@@ -85,9 +84,6 @@ def build_llm(spec: ModelSpec) -> BaseLLM:
     return cls(model=spec.name, **resolved_params)
 
 
-_ENV_VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
-
-
 def _resolve_env_in_params(params: dict) -> dict:
     """Resolve ``${VAR}`` references in params.
 
@@ -97,19 +93,11 @@ def _resolve_env_in_params(params: dict) -> dict:
         means this function will never see the interpolation placeholder.
     """
 
-    return {key: _resolve_env_in_value(key, value, warn_on_none=True) for key, value in params.items()}
+    return {key: _resolve_env_param(key, value) for key, value in params.items()}
 
 
-def _resolve_env_in_value(key: str, value: Any, *, warn_on_none: bool = False) -> Any:
-    if isinstance(value, str) and "${" in value:
-        return _resolve_env_value(value)
-    if isinstance(value, dict):
-        return {
-            nested_key: _resolve_env_in_value(nested_key, nested_value) for nested_key, nested_value in value.items()
-        }
-    if isinstance(value, list):
-        return [_resolve_env_in_value(key, item) for item in value]
-    if value is None and warn_on_none:
+def _resolve_env_param(key: str, value: Any) -> Any:
+    if value is None:
         import warnings
 
         warnings.warn(
@@ -118,20 +106,7 @@ def _resolve_env_in_value(key: str, value: Any, *, warn_on_none: bool = False) -
             UserWarning,
             stacklevel=2,
         )
-    return value
-
-
-def _resolve_env_value(value: str) -> str:
-    """Replace ``${VAR}`` references with environment variable values."""
-
-    def _replace(match: re.Match[str]) -> str:
-        var = match.group(1)
-        val = os.environ.get(var)
-        if val is None:
-            raise ValueError(f"Environment variable ${{{var}}} is not set")
-        return val
-
-    return _ENV_VAR_RE.sub(_replace, value)
+    return resolve_env_in_value(value)
 
 
 async def build_target(spec: TargetSpec) -> BaseTarget:
