@@ -1,5 +1,6 @@
 """Tests for core types, evaluate(), assert_test(), evaluate_cases(), and evaluate_dataset()."""
 
+import asyncio
 import json
 
 import pytest
@@ -155,6 +156,41 @@ class TestEvalCase:
     def test_from_dict_ignores_unknown_keys(self):
         ec = EvalCase.from_dict({"input": "q", "output": "a", "unknown": 42})
         assert ec.output == "a"
+
+
+@pytest.mark.unit
+class TestAEvaluateTokenCapture:
+    async def test_per_metric_token_isolation(self):
+        from harness_evals.core.metric import BaseMetric, Dimension
+        from harness_evals.llm.usage import record_token_usage
+
+        class TokenMetric(BaseMetric):
+            def __init__(self, name, in_tok, out_tok):
+                super().__init__(name=name, dimension=Dimension.CORRECTNESS, threshold=0.5)
+                self._in, self._out = in_tok, out_tok
+
+            def measure(self, eval_case):
+                return Score(name=self.name, value=1.0, threshold=self.threshold)
+
+            async def a_measure(self, eval_case):
+                record_token_usage(input_tokens=self._in, output_tokens=self._out)
+                await asyncio.sleep(0.01)
+                record_token_usage(input_tokens=1, output_tokens=1)
+                return self.measure(eval_case)
+
+        ec = EvalCase(input="x", output="y", expected="y")
+        scores = await a_evaluate(ec, metrics=[TokenMetric("j1", 100, 20), TokenMetric("j2", 300, 50)])
+        by_name = {s.name: s for s in scores}
+        assert by_name["j1"].metadata["input_tokens"] == 101
+        assert by_name["j1"].metadata["output_tokens"] == 21
+        assert by_name["j2"].metadata["input_tokens"] == 301
+        assert by_name["j2"].metadata["output_tokens"] == 51
+
+    async def test_heuristic_metric_has_no_token_metadata(self):
+        ec = EvalCase(input="x", output="y", expected="y")
+        scores = await a_evaluate(ec, metrics=[ExactMatchMetric()])
+        assert "input_tokens" not in (scores[0].metadata or {})
+        assert "output_tokens" not in (scores[0].metadata or {})
 
     def test_from_golden(self):
         g = Golden(input="q", expected="a", context=["c1"], tags={"env": "ci"})
