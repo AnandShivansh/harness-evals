@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import logging
 import ssl
@@ -296,6 +295,19 @@ def _extract_float(kwargs: dict, body: object, key: str, path: str | None, cast:
     if path is None:
         return
     val = extract_path(body, path)
-    if val is not None:
-        with contextlib.suppress(TypeError, ValueError):
-            kwargs[key] = cast(val)
+    if val is None:
+        return
+    # The path *was* configured and resolved to a value, so a failed cast means
+    # the value is the wrong type (non-numeric string, dict) or out of range
+    # (json.loads accepts Infinity/NaN → int(inf) raises OverflowError). Warn so
+    # a misconfigured path is distinguishable from "the endpoint reported nothing".
+    try:
+        kwargs[key] = cast(val)
+    except (TypeError, ValueError, OverflowError):
+        logger.warning(
+            "%s path %r resolved to %r, which is not a valid %s; dropping it",
+            key,
+            path,
+            val,
+            cast.__name__,
+        )

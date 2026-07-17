@@ -437,6 +437,45 @@ async def test_http_target_extracts_token_split(monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.mark.unit
+async def test_http_target_token_split_zero_survives(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A genuine 0 must be preserved as 0, not collapsed to None.
+    from harness_evals.targets import http as target_http
+
+    def fake_urlopen(request: Request, timeout: float, context=None) -> FakeHTTPResponse:
+        return FakeHTTPResponse(json.dumps({"output": "ok", "in": 0, "out": 0}))
+
+    monkeypatch.setattr(target_http, "urlopen", fake_urlopen)
+
+    target = HttpTarget(url="http://localhost:8080/run", input_tokens_path="$.in", output_tokens_path="$.out")
+    result = await target.ainvoke(Golden(input="hi"))
+    assert result.input_tokens == 0
+    assert result.output_tokens == 0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad_value", ["N/A", float("inf"), float("nan")])
+async def test_http_target_bad_token_value_dropped_with_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, bad_value: object
+) -> None:
+    # json.loads accepts Infinity/NaN, and endpoints can return non-numeric
+    # strings. A configured path resolving to any of these must not raise
+    # (int(inf) raises OverflowError) — it is dropped with a visible warning.
+    from harness_evals.targets import http as target_http
+
+    def fake_urlopen(request: Request, timeout: float, context=None) -> FakeHTTPResponse:
+        return FakeHTTPResponse(json.dumps({"output": "ok", "in": bad_value}))
+
+    monkeypatch.setattr(target_http, "urlopen", fake_urlopen)
+
+    target = HttpTarget(url="http://localhost:8080/run", input_tokens_path="$.in")
+    with caplog.at_level(logging.WARNING):
+        result = await target.ainvoke(Golden(input="hi"))
+
+    assert result.input_tokens is None
+    assert any("input_tokens path" in r.message for r in caplog.records)
+
+
+@pytest.mark.unit
 async def test_http_target_reported_messages_take_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
     from harness_evals.targets import http as target_http
 

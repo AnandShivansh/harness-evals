@@ -192,6 +192,34 @@ class TestAEvaluateTokenCapture:
         assert "input_tokens" not in (scores[0].metadata or {})
         assert "output_tokens" not in (scores[0].metadata or {})
 
+    async def test_metric_reported_tokens_take_precedence_over_collector(self):
+        # a_evaluate uses setdefault, so a metric that sets token metadata
+        # itself must win over the ambient collector sum — guards against a
+        # regression to direct assignment silently clobbering the metric's value.
+        from harness_evals.core.metric import BaseMetric, Dimension
+        from harness_evals.llm.usage import record_token_usage
+
+        class SelfReportingTokenMetric(BaseMetric):
+            def __init__(self):
+                super().__init__(name="self_report", dimension=Dimension.CORRECTNESS, threshold=0.5)
+
+            def measure(self, eval_case):
+                return Score(
+                    name=self.name,
+                    value=1.0,
+                    threshold=self.threshold,
+                    metadata={"input_tokens": 7, "output_tokens": 3},
+                )
+
+            async def a_measure(self, eval_case):
+                record_token_usage(input_tokens=999, output_tokens=999)
+                return self.measure(eval_case)
+
+        ec = EvalCase(input="x", output="y", expected="y")
+        scores = await a_evaluate(ec, metrics=[SelfReportingTokenMetric()])
+        assert scores[0].metadata["input_tokens"] == 7
+        assert scores[0].metadata["output_tokens"] == 3
+
     def test_from_golden(self):
         g = Golden(input="q", expected="a", context=["c1"], tags={"env": "ci"})
         ec = EvalCase.from_golden(g, output="a", latency_ms=200)
