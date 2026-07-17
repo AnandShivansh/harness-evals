@@ -81,6 +81,23 @@ async def test_buffered_json_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.unit
+async def test_buffered_token_split(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_response(
+        monkeypatch,
+        '{"output": "ok", "in": 150, "out": 280}',
+        content_type="application/json",
+    )
+    target = StreamingHttpTarget(
+        url="http://localhost:8080/run",
+        input_tokens_path="$.in",
+        output_tokens_path="$.out",
+    )
+    result = await target.ainvoke(Golden(input="hi"))
+    assert result.input_tokens == 150
+    assert result.output_tokens == 280
+
+
+@pytest.mark.unit
 async def test_stream_disabled_uses_buffered_parse(monkeypatch: pytest.MonkeyPatch) -> None:
     # Even with an event-stream content-type, stream=False forces buffered parsing.
     _patch_response(monkeypatch, '{"output": "buffered"}', content_type="text/event-stream")

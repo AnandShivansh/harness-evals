@@ -104,6 +104,8 @@ class StreamingHttpTarget(BaseTarget):
     context_path: str | None = None
     messages_path: str | None = None
     token_count_path: str | None = None
+    input_tokens_path: str | None = None
+    output_tokens_path: str | None = None
     cost_usd_path: str | None = None
     retry_count_path: str | None = None
     confidence_path: str | None = None
@@ -404,6 +406,8 @@ class StreamingHttpTarget(BaseTarget):
         _extract_field(kwargs, response_body, "context", self.context_path)
         _extract_field(kwargs, response_body, "messages", self.messages_path)
         _extract_float(kwargs, response_body, "token_count", self.token_count_path, int)
+        _extract_float(kwargs, response_body, "input_tokens", self.input_tokens_path, int)
+        _extract_float(kwargs, response_body, "output_tokens", self.output_tokens_path, int)
         _extract_float(kwargs, response_body, "cost_usd", self.cost_usd_path, float)
         _extract_float(kwargs, response_body, "retry_count", self.retry_count_path, int)
         _extract_float(kwargs, response_body, "confidence", self.confidence_path, float)

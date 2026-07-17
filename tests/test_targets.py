@@ -382,6 +382,25 @@ async def test_http_target_extracts_all_optional_fields(monkeypatch: pytest.Monk
 
 
 @pytest.mark.unit
+async def test_http_target_extracts_token_split(monkeypatch: pytest.MonkeyPatch) -> None:
+    from harness_evals.targets import http as target_http
+
+    def fake_urlopen(request: Request, timeout: float, context=None) -> FakeHTTPResponse:
+        return FakeHTTPResponse(json.dumps({"output": "ok", "in": 120, "out": 34}))
+
+    monkeypatch.setattr(target_http, "urlopen", fake_urlopen)
+
+    target = HttpTarget(
+        url="http://localhost:8080/run",
+        input_tokens_path="$.in",
+        output_tokens_path="$.out",
+    )
+    result = await target.ainvoke(Golden(input="hi"))
+    assert result.input_tokens == 120
+    assert result.output_tokens == 34
+
+
+@pytest.mark.unit
 async def test_http_target_reported_messages_take_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
     from harness_evals.targets import http as target_http
 
