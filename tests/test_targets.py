@@ -210,6 +210,42 @@ async def test_prompt_target_closes_model() -> None:
     assert model.closed
 
 
+class UsageStubLLM(StubLLM):
+    """StubLLM that reports token usage to the active collector."""
+
+    def __init__(self, response: str = "out", in_tok: int = 42, out_tok: int = 7) -> None:
+        super().__init__(response)
+        self._in, self._out = in_tok, out_tok
+
+    async def generate(self, prompt: str, **kwargs) -> str:
+        from harness_evals.llm.usage import record_token_usage
+
+        record_token_usage(input_tokens=self._in, output_tokens=self._out)
+        return await super().generate(prompt, **kwargs)
+
+
+@pytest.mark.unit
+async def test_prompt_target_captures_token_split() -> None:
+    prompt = PromptTemplate(template="{{input}}", input_variables=["input"])
+    target = PromptTarget(prompt=prompt, model=UsageStubLLM(response="42", in_tok=42, out_tok=7))
+
+    result = await target.ainvoke(Golden(input="q"))
+
+    assert result.input_tokens == 42
+    assert result.output_tokens == 7
+
+
+@pytest.mark.unit
+async def test_prompt_target_no_usage_leaves_tokens_none() -> None:
+    prompt = PromptTemplate(template="{{input}}", input_variables=["input"])
+    target = PromptTarget(prompt=prompt, model=StubLLM("42"))
+
+    result = await target.ainvoke(Golden(input="q"))
+
+    assert result.input_tokens is None
+    assert result.output_tokens is None
+
+
 # ---------------------------------------------------------------------------
 # HttpTarget
 # ---------------------------------------------------------------------------
