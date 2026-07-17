@@ -113,6 +113,27 @@ class TestEvalCase:
         assert ec.retry_count == 1
         assert ec.confidence == 0.95
 
+    def test_token_split_fields(self):
+        ec = EvalCase(input="q", output="a", input_tokens=12, output_tokens=8)
+        assert ec.input_tokens == 12
+        assert ec.output_tokens == 8
+
+    def test_token_split_defaults_none(self):
+        ec = EvalCase(input="q", output="a")
+        assert ec.input_tokens is None
+        assert ec.output_tokens is None
+
+    def test_from_dict_token_split(self):
+        ec = EvalCase.from_dict({"input": "q", "output": "a", "input_tokens": 5, "output_tokens": 3})
+        assert ec.input_tokens == 5
+        assert ec.output_tokens == 3
+
+    def test_from_golden_token_split(self):
+        g = Golden(input="q")
+        ec = EvalCase.from_golden(g, output="a", input_tokens=7, output_tokens=2)
+        assert ec.input_tokens == 7
+        assert ec.output_tokens == 2
+
     def test_from_dict(self):
         ec = EvalCase.from_dict({"input": "q", "output": "a", "expected": "a", "latency_ms": 100})
         assert ec.output == "a"
